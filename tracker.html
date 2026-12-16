@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Cycle Weave</title>
+<style>
+:root{--ink:#123f41;--paper:#faf8f2;--leaf:#d9f2e6;--apricot:#ffcc9d;--line:#ccd8d1;--white:#fff;--warning:#922e31}
+*{box-sizing:border-box}
+body{margin:auto;max-width:970px;background:var(--paper);color:var(--ink);font:16px/1.55 system-ui;padding:clamp(14px,4vw,48px);word-break:keep-all;overflow-wrap:anywhere}
+header,nav,footer,.row{display:flex;align-items:center;gap:9px;flex-wrap:wrap}
+header,nav{justify-content:space-between}
+b,h1,h2{font-family:Georgia,serif;font-weight:normal;margin:0}
+b{font-size:25px}h1{font-size:clamp(28px,5vw,45px);line-height:1.25}h2{font-size:23px}
+summary,button,select{cursor:pointer}
+button,select,input{font:inherit;color:inherit;background:var(--white);border:1px solid var(--line);padding:9px 13px;border-radius:10px;min-height:44px;min-width:0}
+button:hover,button:focus-visible{outline:2px solid var(--ink)}
+button.primary,section{background:var(--ink);color:var(--white)}
+section{padding:24px;border-radius:22px;margin:20px 0}
+section small{color:var(--apricot);display:block;margin-bottom:6px}
+main{display:grid;grid-template-columns:1.45fr 1fr;gap:28px}
+aside{background:var(--leaf);padding:18px;border-radius:18px}
+label,select,input{display:block;width:100%;margin:6px 0 10px}
+#grid{display:grid;grid-template-columns:repeat(7,1fr);gap:3px;text-align:center;margin:16px 0}
+#grid button{padding:0;border:0;background:transparent;border-radius:50%;position:relative}
+#grid .logged{background:var(--leaf)}
+#grid .period{background:var(--apricot)}
+#grid button[aria-pressed=true]{box-shadow:inset 0 0 0 2px var(--ink)}
+#grid button:disabled{opacity:.4;cursor:default}
+#grid .logged:after{content:'•';position:absolute;inset:auto 0 -4px}
+#grid .period:after{content:'◆';font-size:10px;bottom:0}
+#status{font-weight:600;color:var(--warning);min-height:26px}
+footer,details{border-top:1px solid var(--line);padding-top:16px;margin-top:16px}
+small,p{font-size:14px}p{margin:9px 0}
+@media(max-width:700px){main{display:block}aside{margin-top:16px}section{padding:18px}#grid{gap:1px}nav button{padding:6px 10px}}
+</style>
+<header><b>◒ Cycle Weave</b><button id="lang"></button></header>
+<p id="notice"></p>
+<section><small id="heading"></small><h1 id="forecast"></h1><p id="stats"></p></section>
+<main><div><nav><button id="prev">←</button><h2 id="month"></h2><button id="next">→</button></nav>
+<div id="grid"></div><small id="legend"></small>
+<details open><summary id="pace"></summary><p id="plan"></p><p id="pattern"></p></details></div>
+<aside><h2 id="edit"></h2>
+<label><span id="dayLabel"></span><input type="date" id="day"></label>
+<label><span id="eventLabel"></span><select id="event"></select></label>
+<label><span id="flowLabel"></span><select id="flow"></select></label>
+<label><span id="energyLabel"></span><select id="energy"></select></label>
+<div class="row"><button class="primary" id="save"></button><button id="remove"></button></div></aside></main>
+<div role="status" id="status"></div>
+<footer><button id="download"></button><button id="upload"></button><input type="file" id="file" accept=".csv" hidden style="display:none"><button id="clear"></button></footer>
+<p id="privacy"></p><small id="limits"></small>
+<script>
+'use strict'
+const $=id=>document.getElementById(id)
+let ko=navigator.language.startsWith('ko'), records=new Map(),dirty=false
+const tr=(en,kr)=>ko?kr:en
+const iso=n=>new Date(n*86400000).toISOString().slice(0,10)
+const num=s=>Date.parse(s+'T00:00:00Z')/86400000
+const now=new Date(), today=iso(Math.floor((now-now.getTimezoneOffset()*60000)/86400000))
+let current=today
+const valid=s=>/^\d{4}-\d\d-\d\d$/.test(s)&&s>='1900-01-01'&&s<=today&&Number.isFinite(num(s))&&iso(num(s))===s
+const fields=['event','flow','energy'], keys=[['','start','end','both'],['','light','medium','heavy'],['','low','steady','high']]
+const header='date,event,flow,energy'
+function message(en,kr){$('status').textContent=tr(en,kr)}
+function setup(){
+ const words={lang:['한국어','English'],notice:['Offline • Entries stay in this tab. Export before closing.','오프라인 전용 · 이 탭에만 기록됩니다. 닫기 전에 CSV로 저장하세요.'],heading:['NEXT PERIOD · ESTIMATE','다음 생리 예상 범위'],legend:['◆ Period marker or flow   • Other entry','◆ 생리 시작·종료 또는 생리량   • 기타 기록'],pace:['Plan your day','오늘의 계획'],edit:['Daily log','날짜별 기록'],dayLabel:['Date','날짜'],eventLabel:['Period','생리'],flowLabel:['Flow','생리량'],energyLabel:['Energy','에너지'],save:['Save day','기록 저장'],remove:['Delete day','이 날짜 삭제'],download:['Export CSV','CSV 내보내기'],upload:['Import CSV','CSV 가져오기'],clear:['Clear tab','탭 기록 비우기'],privacy:['CSV files are unencrypted. Keep them private. Import replaces this tab. Changes here never erase downloaded copies.','CSV는 암호화되지 않습니다. 개인 공간에 보관하세요. 가져오면 현재 탭의 기록을 대체합니다. 내려받은 파일은 별도로 삭제하세요.'],limits:['For adult planning only. The range uses the shortest and longest of up to six recent intervals. Missed entries affect it. Never use for medical decisions, fertility or contraception.','성인 일정 관리용입니다. 최근 최대 6개 주기의 최단·최장 간격으로 계산하며 누락된 기록에 영향을 받습니다. 진료·임신·피임 판단에는 사용할 수 없습니다.']}
+ document.documentElement.lang=ko?'ko':'en'
+ for(const [id,value] of Object.entries(words))$(id).textContent=tr(...value)
+ const labels=ko?[['선택 안 함','시작','마지막 날','하루 생리'],['선택 안 함','적음','보통','많음'],['선택 안 함','낮음','보통','높음']]:[['Unset','First day','Last day','One day'],['Unset','Light','Medium','Heavy'],['Unset','Low','Steady','High']]
+ fields.forEach((id,i)=>$(id).replaceChildren(...keys[i].map((v,j)=>new Option(labels[i][j],v))))
+ $('day').max=today;$('day').min='1900-01-01'
+ $('prev').ariaLabel=tr('Previous month','이전 달');$('next').ariaLabel=tr('Next month','다음 달')
+ render()
+}
+function render(){
+ $('day').value=current
+ const row=records.get(current)||['','','']
+ fields.forEach((id,i)=>$(id).value=row[i])
+ $('remove').disabled=!records.has(current)
+ $('download').disabled=!records.size
+ const first=current.slice(0,7)+'-01',base=num(first),grid=$('grid')
+ const date=new Date(base*86400000)
+ $('month').textContent=date.toLocaleDateString(ko?'ko-KR':'en-US',{month:'long',year:'numeric',timeZone:'UTC'})
+ $('prev').disabled=first==='1900-01-01';$('next').disabled=first.slice(0,7)===today.slice(0,7)
+ grid.replaceChildren()
+ for(const name of tr('SMTWTFS','일월화수목금')){const s=document.createElement('small');s.textContent=name;grid.append(s)}
+ for(let i=0;i<date.getUTCDay();i++)grid.append(document.createElement('span'))
+ for(let i=0;i<31;i++){
+  const d=iso(base+i);if(d.slice(0,7)!==first.slice(0,7))break
+  const btn=document.createElement('button'),v=records.get(d)
+  btn.textContent=i+1;btn.disabled=d>today;btn.ariaPressed=String(d===current)
+  btn.ariaLabel=d+(v?tr(' recorded',' 기록 있음'):'')
+  if(v)btn.className=v[0]||v[1]?'logged period':'logged'
+  btn.onclick=()=>select(d);grid.append(btn)
+ }
+ const dates=[...records.keys()].sort()
+ const starts=dates.filter(d=>['start','both'].includes(records.get(d)[0])).map(num)
+ const last=starts.at(-1), gaps=starts.slice(1).map((s,i)=>s-starts[i]).slice(-6)
+ const end=dates.find(d=>num(d)>=last&&['end','both'].includes(records.get(d)[0]))
+ const min=Math.min(...gaps),max=Math.max(...gaps)
+ $('forecast').textContent=gaps.length<2?tr('Log '+(3-starts.length)+' more start dates','시작일을 '+(3-starts.length)+'번 더 기록하세요'):iso(last+max)<today?tr('Estimated range has passed','예상 범위가 지났어요'):iso(last+min)+(min===max?'':' – '+iso(last+max))
+ $('stats').textContent=starts.length?tr('Cycle day ','주기 ')+(num(today)-last+1)+tr(' today','일차')+(end?tr(' · Last period ',' · 최근 생리 ')+(num(end)-last+1)+tr(' days','일'):'')+(gaps.length?tr(' · Intervals ',' · 주기 간격 ')+gaps.join(', ')+tr(' days','일'):''):tr('Choose the first day of your period below.','달력에서 생리가 시작된 날을 선택하세요.')
+ $('plan').textContent=({low:tr('Try one small task for 10 minutes. Leave the next block free.','작은 일 하나에 10분만 쓰고 다음 일정은 비워 두세요.'),steady:tr('Set aside 20 minutes for a priority and 5 for a pause.','중요한 일에 20분을 쓰고 5분 쉬어 보세요.'),high:tr('Reserve a 30-minute focus block and reassess before adding more.','30분 동안 집중한 뒤 다음 일을 정하세요.')})[records.get(today)?.[2]]||tr('Log today’s energy or choose your own pace.','오늘의 에너지를 기록하거나 편한 속도로 시작하세요.')
+ const offset=num(today)-last
+ const prior=starts.slice(0,-1).filter((s,i)=>s+offset<starts[i+1]).map(s=>records.get(iso(s+offset))?.[2]).filter(Boolean)
+ $('pattern').textContent=prior.length?tr('Past energy on this cycle day (oldest first) — ','같은 주기 일차의 이전 기록 (과거순) · ')+prior.map(v=>$('energy').options[keys[2].indexOf(v)].text).join(', '):tr('Past entries on the same cycle day will appear here.','같은 주기 일차의 과거 에너지 기록을 여기에 표시합니다.')
+}
+function select(d){current=d;message('','');render()}
+function changeMonth(step){const d=new Date(current.slice(0,7)+'-01T00:00:00Z');d.setUTCMonth(d.getUTCMonth()+step);select(d.toISOString().slice(0,10))}
+$('prev').onclick=()=>changeMonth(-1);$('next').onclick=()=>changeMonth(1)
+$('lang').onclick=()=>{ko=!ko;message('','');setup()}
+$('day').onchange=()=>{if(valid($('day').value))select($('day').value);else{render();message('Choose a valid past date or today.','오늘 또는 이전 날짜를 선택하세요.')}}
+function update(){dirty=true;render();message('Updated in this tab. Export to keep changes.','탭에 반영했습니다. 보관하려면 내보내세요.')}
+$('save').onclick=()=>{
+ const row=fields.map(id=>$(id).value)
+ if(!row.some(Boolean))return message('Choose at least one field.','항목을 하나 이상 선택하세요.')
+ if(records.has(current)&&!confirm(tr('Replace this day?','이 날짜의 기록을 바꿀까요?')))return
+ records.set(current,row);update()
+}
+$('remove').onclick=()=>{if(confirm(tr('Delete this day?','이 날짜를 삭제할까요?'))){records.delete(current);update()}}
+$('clear').onclick=()=>{if(confirm(tr('Erase all entries from this tab?','이 탭의 모든 기록을 지울까요?'))){records.clear();dirty=false;select(today)}}
+$('download').onclick=()=>{
+ const data=[header,...[...records.keys()].sort().map(d=>[d,...records.get(d)].join(','))].join('\r\n')
+ const link=document.createElement('a');link.href=URL.createObjectURL(new Blob([data],{type:'text/csv'}));link.download='cycle-weave.csv';link.click()
+ setTimeout(()=>URL.revokeObjectURL(link.href),30000)
+ dirty=false;message('Download requested. Verify the file before closing.','다운로드를 요청했습니다. 닫기 전에 파일을 확인하세요.')
+}
+$('upload').onclick=()=>$('file').click()
+$('file').onchange=async()=>{
+ const file=$('file').files[0];$('file').value='';if(!file)return
+ try{
+  if(file.size>2000000)throw Error('File too large')
+  const lines=(await file.text()).trimEnd().split(/\r?\n/),next=new Map()
+  if(lines.shift()!==header||!lines.length)throw Error('Invalid header or empty CSV')
+  for(const line of lines){
+   const [d,...v]=line.split(',')
+   if(!valid(d)||next.has(d)||v.length!==3||!v.some(Boolean)||v.some((value,i)=>!keys[i].includes(value)))throw Error('Invalid or duplicate row')
+   next.set(d,v)
+  }
+  if(records.size&&!confirm(tr('Replace all tab entries?','현재 탭의 모든 기록을 바꿀까요?')))return
+  records=next;dirty=false;select([...records.keys()].sort().at(-1));message('Imported '+records.size+' days.','총 '+records.size+'일을 가져왔습니다.')
+ }catch(error){console.error(error);message('Can’t import. Check dates, duplicate rows and CSV format. Existing entries kept.','가져오지 못했습니다. 날짜, 중복, CSV 형식을 확인하세요. 기존 기록은 유지됩니다.')}
+}
+window.onbeforeunload=e=>{if(dirty){e.preventDefault();e.returnValue=true}}
+setup()
+</script></html>
