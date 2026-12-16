@@ -2,7 +2,7 @@
 <html lang="en"><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Cycle Weave</title>
+<title>Cycle Syncing</title>
 <style>
 :root{--ink:#123f41;--paper:#faf8f2;--leaf:#d9f2e6;--apricot:#ffcc9d;--line:#ccd8d1;--white:#fff;--warning:#922e31}
 *{box-sizing:border-box}
@@ -33,7 +33,7 @@ footer,details{border-top:1px solid var(--line);padding-top:16px;margin-top:16px
 small,p{font-size:14px}p{margin:9px 0}
 @media(max-width:700px){main{display:block}aside{margin-top:16px}section{padding:18px}#grid{gap:1px}nav button{padding:6px 10px}}
 </style>
-<header><b>◒ Cycle Weave</b><button id="lang"></button></header>
+<header><b>◒ Cycle Syncing</b><button id="lang"></button></header>
 <p id="notice"></p>
 <section><small id="heading"></small><h1 id="forecast"></h1><p id="stats"></p></section>
 <main><div><nav><button id="prev">←</button><h2 id="month"></h2><button id="next">→</button></nav>
@@ -120,7 +120,7 @@ $('remove').onclick=()=>{if(confirm(tr('Delete this day?','이 날짜를 삭제�
 $('clear').onclick=()=>{if(confirm(tr('Erase all entries from this tab?','이 탭의 모든 기록을 지울까요?'))){records.clear();dirty=false;select(today)}}
 $('download').onclick=()=>{
  const data=[header,...[...records.keys()].sort().map(d=>[d,...records.get(d)].join(','))].join('\r\n')
- const link=document.createElement('a');link.href=URL.createObjectURL(new Blob([data],{type:'text/csv'}));link.download='cycle-weave.csv';link.click()
+ const link=document.createElement('a');link.href=URL.createObjectURL(new Blob([data],{type:'text/csv'}));link.download='cycle-syncing.csv';link.click()
  setTimeout(()=>URL.revokeObjectURL(link.href),30000)
  dirty=false;message('Download requested. Verify the file before closing.','다운로드를 요청했습니다. 닫기 전에 파일을 확인하세요.')
 }
